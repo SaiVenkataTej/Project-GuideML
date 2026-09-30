@@ -11,7 +11,7 @@ This document provides detailed technical specifications for every Python file i
 ### `execution.py`
 **Class: `ModelExecutor`**
 *   **Description**: The orchestrator that manages the end-to-end model selection pipeline.
-*   **`__init__(self, task_type='auto', n_jobs=-1)`**:
+*   **`__init__(self, task_type='auto', n_jobs=-1, random_state=42)`**:
     *   Initializes concurrency settings.
     *   `task_type`: 'classification', 'regression', or 'auto' (inferred).
 *   **`run(self, df, target_column)` -> Dict**:
@@ -66,7 +66,7 @@ This document provides detailed technical specifications for every Python file i
 
 ### `visualization.py`
 **Module: Plotting Utilities**
-*   **`plot_correlation_heatmap(df)`**: Saves a `.png` of the correlation matrix.
+*   **`plot_correlation_heatmap(df, target_column, save_path=None)`**: Saves a `.png` of the correlation matrix, optionally highlighting the target column and saving to the given path.
 *   **`plot_confusion_matrix(y_true, y_pred)`**: Saves a confusion matrix for classification tasks.
 *   **`plot_roc_curve(y_true, y_proba)`**: Saves the ROC curve. Handles 2D probability arrays.
 *   **`plot_shap_summary(model, X, model_name, save_path)`**: Generates global feature influence plots using SHAP values.

@@ -11,7 +11,7 @@ GuideML is a single-session web application that automates the early phases of t
 The application is built around a **Modular, Object-Oriented design** and uses **Bayesian Hyperparameter Optimization (Optuna, TPE sampler)** to tune models efficiently. Training runs in a **non-blocking background thread** managed by `JobManager`, so the browser never hangs regardless of dataset size.
 
 ## Technical Highlights
-
+gunicorn>=21.2.0
 - **Architecture (OOP + SOLID):** A core package (`core_recommender/`) is fully decoupled from the Flask UI. All models inherit from a **`BaseModel` abstract class** that enforces a standard contract via four abstract methods: `preprocess()`, `fit()`, `calculate_metrics()`, and `get_diagnostic_data()`. An optional `get_tailored_diagnostics()` hook (ISP) lets each model expose algorithm-specific insights without polluting the base contract.
 - **Registry Pattern (OCP/DIP):** A `@register_model` decorator populates a global registry. Adding a new model requires zero changes to `ModelExecutor` — it discovers models automatically via the registry.
 - **Non-Blocking Execution:** `JobManager` (`interface/job_manager.py`) runs the pipeline in a daemon thread and tracks `status`, `progress`, and `error`. The `/process` route returns HTTP `202 Accepted` immediately; the frontend polls `/job_status/<job_id>`.
@@ -136,7 +136,8 @@ Project-GuideML/
   - `flask`, `markdown`
   - `optuna`
   - `shap`
-  - `matplotlib`, `seaborn`
+  - `matplotlib`, `seaborn
+Pillow`
   - `scipy`
   - `gunicorn` (production WSGI server)
 

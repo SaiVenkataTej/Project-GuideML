@@ -21,7 +21,8 @@ setup(
         "scikit-learn",
         "joblib>=1.3.0",
         "matplotlib",
-        "seaborn",
+        "seaborn
+Pillow",
         "Flask",
         "markdown",
         "scipy",
