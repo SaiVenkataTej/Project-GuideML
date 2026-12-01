@@ -42,8 +42,12 @@ def is_mlflow_enabled(flag: Optional[bool] = None) -> bool:
     """Determine whether MLflow logging is enabled via explicit flag or env var."""
     if flag is not None:
         return bool(flag)
-    env_val = os.environ.get("GUIDEML_MLFLOW_ENABLED", "true").strip().lower()
-    return env_val not in ("0", "false", "no", "off")
+    raw = os.environ.get("GUIDEML_MLFLOW_ENABLED")
+    if raw is not None:
+        return raw.strip().lower() not in ("0", "false", "no", "off")
+    if os.environ.get("RENDER"):
+        return False
+    return True
 
 
 def sanitize_metric_name(name: str) -> str:

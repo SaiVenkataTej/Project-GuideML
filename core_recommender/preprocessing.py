@@ -62,18 +62,25 @@ def get_imputer(strategy: Literal['mean', 'median', 'most_frequent', 'constant']
 
 
 def get_one_hot_encoder(handle_unknown: Literal['error', 'ignore'] = 'ignore',
-                        sparse_output: bool = False) -> OneHotEncoder:
+                        sparse_output: bool = False,
+                        max_categories: Optional[int] = 25) -> OneHotEncoder:
     """Returns a configured OneHotEncoder object for nominal categorical variables.
 
     Args:
         handle_unknown (str): Strategy to handle new categories found in test data.
                               Options: 'ignore', 'error'. Defaults to 'ignore'.
         sparse_output (bool): Whether to return a sparse matrix. Defaults to False.
+        max_categories (Optional[int]): Caps high-cardinality categorical expansion to
+            prevent memory blowup on wide text columns. Defaults to 25.
 
     Returns:
         OneHotEncoder: A scikit-learn OneHotEncoder instance.
     """
-    return OneHotEncoder(handle_unknown=handle_unknown, sparse_output=sparse_output)
+    return OneHotEncoder(
+        handle_unknown=handle_unknown,
+        sparse_output=sparse_output,
+        max_categories=max_categories,
+    )
 
 def get_ordinal_encoder(handle_unknown: Literal['error', 'use_encoded_value'] = 'use_encoded_value',
                         unknown_value: int = -1) -> OrdinalEncoder:

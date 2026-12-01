@@ -36,6 +36,8 @@ def _save_and_resize(fig, save_path, target_size=(800, 600)):
         logger.error(f"Failed to resize image {save_path}: {e}", exc_info=True)
     except Exception as e:
         logger.error(f"Unexpected error resizing image {save_path}: {e}", exc_info=True)
+    finally:
+        plt.close(fig)
 
 
 # --- Configuration ---

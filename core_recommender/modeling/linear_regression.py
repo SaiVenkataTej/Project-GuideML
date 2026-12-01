@@ -167,7 +167,7 @@ class LinearRegressionModel(BaseModel):
         from sklearn.preprocessing import OneHotEncoder
         cat_pipeline = Pipeline(steps=[
             ('imputer', get_imputer(strategy='most_frequent')),
-            ('onehot', OneHotEncoder(drop='first', handle_unknown='ignore', sparse_output=False))
+            ('onehot', OneHotEncoder(drop='first', handle_unknown='ignore', sparse_output=False, max_categories=25))
         ])
 
         # 4. ColumnTransformer

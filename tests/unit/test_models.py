@@ -479,6 +479,8 @@ class TestSVMModel(unittest.TestCase):
         self.model_clf.fit(self.X_clf, self.y_clf)
         td = self.model_clf.get_tailored_diagnostics()
         self.assertIn("support_vectors", td)
+        self.assertIn("n_support_vectors", td)
+        self.assertLessEqual(len(td["support_vectors"]), 25)
 
     def test_tailored_diagnostics_before_fit_returns_empty(self):
         td = self.model_clf.get_tailored_diagnostics()

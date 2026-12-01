@@ -12,6 +12,7 @@ Manages non-blocking background execution of the AutoML pipeline with:
 
 from __future__ import annotations
 
+import gc
 import os
 import shutil
 import threading
@@ -41,7 +42,7 @@ class JobManager:
 
     def __init__(
         self,
-        max_stored_jobs: int = 30,
+        max_stored_jobs: int = 5,
         job_timeout_seconds: Optional[int] = None,
         max_workers: Optional[int] = None,
         artifact_ttl_seconds: Optional[int] = None,
@@ -59,10 +60,11 @@ class JobManager:
             if job_timeout_seconds is not None
             else int(os.environ.get("GUIDEML_JOB_TIMEOUT", 1800))
         )
+        default_workers = 1 if os.environ.get("RENDER") else 2
         self.max_workers = (
             max_workers
             if max_workers is not None
-            else max(1, int(os.environ.get("GUIDEML_MAX_WORKERS", 2)))
+            else max(1, int(os.environ.get("GUIDEML_MAX_WORKERS", default_workers)))
         )
         self.artifact_ttl_seconds = (
             artifact_ttl_seconds
@@ -542,6 +544,7 @@ class JobManager:
                     os.remove(filepath)
             except Exception as clean_err:
                 logger.debug(f"Could not remove temp upload {filepath}: {clean_err}")
+            gc.collect()
 
 
 # Global singleton instance

@@ -3,7 +3,7 @@ services:
     name: project-guideml
     runtime: python
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn --chdir interface app:app --bind 0.0.0.0:$PORT --timeout 300
+    startCommand: gunicorn --chdir interface app:app --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 300 --max-requests 100 --max-requests-jitter 20
     envVars:
       - key: SECRET_KEY
         generateValue: true
@@ -11,3 +11,15 @@ services:
         value: production
       - key: PYTHON_VERSION
         value: 3.11.0
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: GUIDEML_MAX_WORKERS
+        value: "1"
+      - key: GUIDEML_MLFLOW_ENABLED
+        value: "false"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: MKL_NUM_THREADS
+        value: "1"

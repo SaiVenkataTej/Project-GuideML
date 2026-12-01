@@ -220,6 +220,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function pollJobStatus(jobId) {
         activeJobId = jobId;
+        let transientErrors = 0;
         if (cancelBtn) {
             cancelBtn.disabled = false;
             cancelBtn.innerHTML = '<i class="fas fa-stop me-2"></i>Cancel Run';
@@ -228,13 +229,24 @@ document.addEventListener('DOMContentLoaded', function() {
             try {
                 const res = await fetch(`/job_status/${jobId}`);
                 if (!res.ok) {
-                    clearInterval(pollInterval);
-                    activeJobId = null;
-                    loadingOverlay.classList.add('d-none');
-                    showNotification("Job status check failed. Please refresh.", "error");
+                    if (res.status === 404) {
+                        clearInterval(pollInterval);
+                        activeJobId = null;
+                        loadingOverlay.classList.add('d-none');
+                        showNotification("Job not found — the server may have restarted or exceeded memory limits. Please retry with a single model.", "error");
+                        return;
+                    }
+                    transientErrors += 1;
+                    if (transientErrors >= 5) {
+                        clearInterval(pollInterval);
+                        activeJobId = null;
+                        loadingOverlay.classList.add('d-none');
+                        showNotification(`Job status check failed (HTTP ${res.status}). Please refresh and retry.`, "error");
+                    }
                     return;
                 }
 
+                transientErrors = 0;
                 const data = await res.json();
 
                 if (data.status === 'running' || data.status === 'queued') {
@@ -253,7 +265,14 @@ document.addEventListener('DOMContentLoaded', function() {
                     showNotification(data.error || `Pipeline ${data.status}.`, "error");
                 }
             } catch (pollErr) {
+                transientErrors += 1;
                 console.warn("Poll connection retry:", pollErr);
+                if (transientErrors >= 5) {
+                    clearInterval(pollInterval);
+                    activeJobId = null;
+                    loadingOverlay.classList.add('d-none');
+                    showNotification("Lost connection to server while checking job status. Please refresh.", "error");
+                }
             }
         }, 800);
     }

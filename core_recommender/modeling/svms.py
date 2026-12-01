@@ -296,7 +296,8 @@ class SVMModel(BaseModel):
             'y_pred': y_pred,
             'y_true': y_test,
             'model_name': self.name,
-            'support_vectors': final_model.support_vectors_,
+            'n_support_vectors': int(len(final_model.support_vectors_)) if hasattr(final_model, 'support_vectors_') else 0,
+            'support_vectors': final_model.support_vectors_[:25, :25] if hasattr(final_model, 'support_vectors_') else None,
             'n_support': final_model.n_support_ if hasattr(final_model, 'n_support_') else None,
             'is_classification': self.is_classification
         }
@@ -322,10 +323,12 @@ class SVMModel(BaseModel):
             return {}
 
         final_model = self.best_estimator.named_steps['model']
+        has_sv = hasattr(final_model, 'support_vectors_')
         diagnostics: Dict[str, Any] = {
+            'n_support_vectors': int(len(final_model.support_vectors_)) if has_sv else 0,
             'support_vectors': (
-                final_model.support_vectors_.tolist()
-                if hasattr(final_model, 'support_vectors_')
+                final_model.support_vectors_[:25, :25].tolist()
+                if has_sv
                 else None
             ),
             'n_support': (

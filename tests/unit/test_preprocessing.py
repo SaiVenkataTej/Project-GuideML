@@ -91,6 +91,12 @@ class TestGetOneHotEncoder(unittest.TestCase):
         result = enc.fit_transform(X)
         self.assertEqual(result.shape[0], 3)
 
+    def test_high_cardinality_is_capped_by_default(self):
+        enc = get_one_hot_encoder()
+        X = np.array([[f"cat_{i}"] for i in range(100)])
+        result = enc.fit_transform(X)
+        self.assertLessEqual(result.shape[1], 25)
+
 
 class TestGetOrdinalEncoder(unittest.TestCase):
     def test_returns_ordinal_encoder(self):

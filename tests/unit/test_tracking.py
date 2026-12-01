@@ -11,13 +11,23 @@ from sklearn.datasets import make_classification
 
 from core_recommender.config import ExperimentConfig
 from core_recommender.execution import ModelExecutor
-from core_recommender.tracking import MLflowTracker, sanitize_metric_name
+from core_recommender.tracking import MLflowTracker, is_mlflow_enabled, sanitize_metric_name
 
 
 class TestMLflowTracker(unittest.TestCase):
     def test_sanitize_metric_name(self):
         self.assertEqual(sanitize_metric_name("Prediction Latency (s)"), "Prediction_Latency_s")
         self.assertEqual(sanitize_metric_name("F1 Score"), "F1_Score")
+
+    def test_render_env_disables_mlflow_by_default(self):
+        import os
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {"RENDER": "true"}, clear=False):
+            env_copy = dict(os.environ)
+            env_copy.pop("GUIDEML_MLFLOW_ENABLED", None)
+            with patch.dict(os.environ, env_copy, clear=True):
+                self.assertFalse(is_mlflow_enabled())
 
     def test_disabled_tracker_returns_none(self):
         tracker = MLflowTracker(enabled=False)

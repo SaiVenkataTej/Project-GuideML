@@ -723,6 +723,11 @@ class ModelExecutor:
         else:
             logger.info("⏭️ SHAP generation skipped (disabled or no output path provided).")
 
+        # Release large intermediate arrays/preprocessors to keep RAM bounded
+        for r in self.results:
+            r.pop('test_data_proc', None)
+            r.pop('preprocessor', None)
+
         # 13. Construct Comprehensive Final Result Summary
         summary = {
             'task_type': inferred_task,
