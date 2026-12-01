@@ -173,6 +173,26 @@
                                     </label>
                                 </div>
                             </div>
+                            <div class="mb-4">
+                                <label class="x-small text-uppercase fw-bold ls-wide opacity-50 mb-2">04. Reproducible Config</label>
+                                <div class="row g-2">
+                                    <div class="col-4">
+                                        <label for="randomState" class="x-small text-muted d-block mb-1">Seed</label>
+                                        <input type="number" id="randomState" name="random_state" value="42"
+                                            class="form-control form-control-sm bg-surface text-white border-white border-opacity-10">
+                                    </div>
+                                    <div class="col-4">
+                                        <label for="cvFolds" class="x-small text-muted d-block mb-1">CV Folds</label>
+                                        <input type="number" id="cvFolds" name="cv_folds" value="3" min="2" max="10"
+                                            class="form-control form-control-sm bg-surface text-white border-white border-opacity-10">
+                                    </div>
+                                    <div class="col-4">
+                                        <label for="nTrials" class="x-small text-muted d-block mb-1">Trials</label>
+                                        <input type="number" id="nTrials" name="n_trials" value="10" min="1" max="50"
+                                            class="form-control form-control-sm bg-surface text-white border-white border-opacity-10">
+                                    </div>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Action -->
@@ -180,6 +200,25 @@
                             Initialize Engine <i class="fas fa-bolt-lightning ms-2"></i>
                         </button>
                     </form>
+
+                    {% if recent_jobs %}
+                    <div class="mt-4 pt-3 border-top border-white border-opacity-10">
+                        <p class="x-small text-uppercase fw-bold ls-wide opacity-50 mb-2">Recent Runs</p>
+                        <div class="d-flex flex-column gap-2">
+                            {% for job in recent_jobs[:3] %}
+                            <div class="d-flex justify-content-between align-items-center x-small p-2 rounded-3 bg-white bg-opacity-05">
+                                <div class="text-truncate me-2">
+                                    <span class="text-white fw-semibold">{{ job.dataset_filename or job.target_column }}</span>
+                                    <span class="text-muted ms-1">({{ job.status }})</span>
+                                </div>
+                                {% if job.status == 'completed' %}
+                                <a href="/dashboard?job_id={{ job.job_id }}" class="text-primary text-decoration-none fw-bold">View</a>
+                                {% endif %}
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
                 </div>
             </div>
         </div>
@@ -209,6 +248,9 @@
                     </tbody>
                 </table>
             </div>
+            <button type="button" id="cancelJobBtn" class="btn btn-outline-danger btn-sm mt-4 px-4 rounded-pill">
+                <i class="fas fa-stop me-2"></i>Cancel Run
+            </button>
         </div>
     </div>
 

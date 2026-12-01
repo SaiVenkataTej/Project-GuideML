@@ -57,14 +57,22 @@
         <header class="d-flex justify-content-between align-items-center mb-5 fade-in-up">
             <div>
                 <h2 class="mb-1">Analysis Control Center</h2>
-                <p class="text-muted small ls-1">SESSION ID: #{{ range(1000, 9999) | random }}</p>
+                <p class="text-muted small ls-1 mb-0">
+                    JOB ID: #{{ results.job_id[:8] if results.job_id else 'LOCAL' }}
+                    {% if results.metadata and results.metadata.config_hash %}
+                    &middot; CONFIG: <code>{{ results.metadata.config_hash[:10] }}</code>
+                    {% endif %}
+                    {% if results.metadata and results.metadata.mlflow_run_id %}
+                    &middot; MLFLOW RUN: <code>{{ results.metadata.mlflow_run_id[:8] }}</code>
+                    {% endif %}
+                </p>
             </div>
             <div class="d-flex gap-3">
                 <a href="/"
                     class="btn btn-outline-light border-white border-opacity-10 rounded-3 px-4 py-2 small fw-bold">
                     <i class="fas fa-plus me-2"></i>New Run
                 </a>
-                <a href="/download_model" class="btn btn-primary px-4 py-2 small fw-bold">
+                <a href="/download_model?job_id={{ results.job_id }}" class="btn btn-primary px-4 py-2 small fw-bold">
                     <i class="fas fa-download me-2"></i> Export API
                 </a>
             </div>
@@ -183,7 +191,7 @@
                             </div>
                             <div class="p-4 text-center">
                                 {% if results.images.diagnostics_1 %}
-                                <img src="{{ url_for('static', filename='images/' + results.images.diagnostics_1.split('/')[-1]) }}"
+                                <img src="{{ results.images.diagnostics_1 }}"
                                     class="img-fluid rounded-4 shadow-lg border border-white border-opacity-05"
                                     alt="{{ 'Area Under ROC curve' if results.summary.task == 'CLASSIFICATION' else 'Residual Distribution plot' }}">
                                 {% else %}
@@ -201,7 +209,7 @@
                             </div>
                             <div class="p-4 text-center">
                                 {% if results.images.diagnostics_2 %}
-                                <img src="{{ url_for('static', filename='images/' + results.images.diagnostics_2.split('/')[-1]) }}"
+                                <img src="{{ results.images.diagnostics_2 }}"
                                     class="img-fluid rounded-4 shadow-lg border border-white border-opacity-05"
                                     alt="{{ 'Confusion Matrix' if results.summary.task == 'CLASSIFICATION' else 'Prediction Precision scatter plot' }}">
                                 {% else %}
@@ -222,7 +230,7 @@
                     </div>
                     <div class="p-4 text-center">
                         {% if results.images.importance %}
-                        <img src="{{ url_for('static', filename='images/' + results.images.importance) }}"
+                        <img src="{{ results.images.importance }}"
                             class="img-fluid rounded-4 shadow-lg img-interpretability"
                             alt="Feature Importance weights analysis bar chart">
                         {% else %}
@@ -253,7 +261,7 @@
                     </div>
                     <div class="p-4 text-center">
                         {% if results.images.shap %}
-                        <img src="{{ url_for('static', filename='images/shap_summary.png') }}"
+                        <img src="{{ results.images.shap }}"
                             class="img-fluid rounded-4 shadow-lg img-interpretability"
                             alt="SHAP global feature influence analysis chart">
                         {% else %}
@@ -266,21 +274,56 @@
 
             <!-- TAB: DATA PROFILE -->
             <div class="tab-pane fade" id="v-pills-data" role="tabpanel">
+                {% if results.metadata %}
+                <div class="glass-card p-4 mb-4">
+                    <h6 class="mb-3 small fw-bold ls-1 text-uppercase opacity-75">Experiment Provenance & Reproducibility</h6>
+                    <div class="row g-3 x-small">
+                        <div class="col-md-3">
+                            <span class="text-muted d-block">DATASET</span>
+                            <span class="text-white fw-semibold">{{ results.metadata.dataset_filename or 'uploaded.csv' }}</span>
+                        </div>
+                        <div class="col-md-3">
+                            <span class="text-muted d-block">DATASET SHA-256</span>
+                            <code class="text-primary">{{ (results.metadata.dataset_sha256 or '')[:16] or 'n/a' }}</code>
+                        </div>
+                        <div class="col-md-3">
+                            <span class="text-muted d-block">SEED / CV / TRIALS</span>
+                            <span class="text-white fw-semibold">
+                                {{ results.metadata.config.get('random_state', 42) }} /
+                                {{ results.metadata.config.get('cv_folds', 3) }} folds /
+                                {{ results.metadata.config.get('n_trials', 10) }} trials
+                            </span>
+                        </div>
+                        <div class="col-md-3">
+                            <span class="text-muted d-block">MLFLOW RUN ID</span>
+                            <code class="text-success">{{ results.metadata.mlflow_run_id or 'disabled' }}</code>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
                 <div class="row g-4">
                     <div class="col-lg-6">
                         <div class="glass-card p-4">
                             <h6 class="mb-4 small fw-bold ls-1 text-uppercase">Cross-Feature Correlation</h6>
-                            <img src="{{ url_for('static', filename='images/heatmap.png') }}"
+                            {% if results.images.heatmap %}
+                            <img src="{{ results.images.heatmap }}"
                                 class="img-fluid rounded-4 shadow-lg img-profile-chart"
                                 alt="Cross-feature correlation matrix heatmap">
+                            {% else %}
+                            <div class="py-5 text-muted opacity-50 text-center">Correlation heatmap unavailable.</div>
+                            {% endif %}
                         </div>
                     </div>
                     <div class="col-lg-6">
                         <div class="glass-card p-4">
                             <h6 class="mb-4 small fw-bold ls-1 text-uppercase">Frequency Spectrums</h6>
-                            <img src="{{ url_for('static', filename='images/histograms.png') }}"
+                            {% if results.images.histograms %}
+                            <img src="{{ results.images.histograms }}"
                                 class="img-fluid rounded-4 shadow-lg img-profile-chart"
                                 alt="Feature frequency spectrum distribution histograms">
+                            {% else %}
+                            <div class="py-5 text-muted opacity-50 text-center">No numeric columns available for histograms.</div>
+                            {% endif %}
                         </div>
                     </div>
                 </div>

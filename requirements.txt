@@ -21,6 +21,14 @@ markdown
 scipy
 optuna
 
-# Explainability
+# Explainability & Tracking
 shap
+mlflow>=2.10.0
+
+# Persistence & Configuration
+SQLAlchemy>=2.0.0
+alembic>=1.13.0
+PyYAML>=6.0
+
+# Production Server
 gunicorn

@@ -152,10 +152,11 @@ class RandomForestModel(BaseModel):
         X_transformed = np.asarray(X_transformed)
 
         # 4. Feature Selection (SelectFromModel)
+        rs = self.config.get('random_state', 42)
         if self.is_classification:
-            sel_est = RandomForestClassifier(n_estimators=50, max_depth=5, random_state=42)
+            sel_est = RandomForestClassifier(n_estimators=50, max_depth=5, random_state=rs)
         else:
-            sel_est = RandomForestRegressor(n_estimators=50, max_depth=5, random_state=42)
+            sel_est = RandomForestRegressor(n_estimators=50, max_depth=5, random_state=rs)
             
         self.feature_selector = get_select_from_model(
             estimator=sel_est,
@@ -217,10 +218,11 @@ class RandomForestModel(BaseModel):
             
             # Add selector if threshold is provided
             if self.config.get('selection_threshold'):
+                 rs = self.config.get('random_state', 42)
                  if self.is_classification:
-                     sel_est = RandomForestClassifier(n_estimators=50, max_depth=5, random_state=42)
+                     sel_est = RandomForestClassifier(n_estimators=50, max_depth=5, random_state=rs)
                  else:
-                     sel_est = RandomForestRegressor(n_estimators=50, max_depth=5, random_state=42)
+                     sel_est = RandomForestRegressor(n_estimators=50, max_depth=5, random_state=rs)
                  pipeline_steps.append(('selector', get_select_from_model(estimator=sel_est, threshold=self.config.get('selection_threshold'))))
                  
             pipeline_steps.append(('model', model_inst))
@@ -232,19 +234,26 @@ class RandomForestModel(BaseModel):
 
         # 3. Optimization
         optuna.logging.set_verbosity(optuna.logging.WARNING)
-        study = optuna.create_study(direction='maximize')
-        study.optimize(pipeline_objective, n_trials=self.config.get('n_trials', 10))
+        sampler = optuna.samplers.TPESampler(seed=self.config.get('random_state', 42))
+        study = optuna.create_study(direction='maximize', sampler=sampler)
+        n_trials = self.config.get('n_trials', self.config.get('n_iter', 10))
+        study.optimize(pipeline_objective, n_trials=n_trials)
         
         # 4. Build Best Model
-        best_params = study.best_params
+        best_params = dict(study.best_params)
+        best_params['random_state'] = self.config.get('random_state', 42)
+        best_params['oob_score'] = True
+        if self.is_classification:
+            best_params['class_weight'] = self.config.get('class_weight', 'balanced')
         best_model_inst = base_cls(**best_params)
         
         final_steps = [('pre', preprocessor_template)]
         if self.config.get('selection_threshold'):
+             rs = self.config.get('random_state', 42)
              if self.is_classification:
-                 sel_est = RandomForestClassifier(n_estimators=50, max_depth=5, random_state=42)
+                 sel_est = RandomForestClassifier(n_estimators=50, max_depth=5, random_state=rs)
              else:
-                 sel_est = RandomForestRegressor(n_estimators=50, max_depth=5, random_state=42)
+                 sel_est = RandomForestRegressor(n_estimators=50, max_depth=5, random_state=rs)
              final_steps.append(('selector', get_select_from_model(estimator=sel_est, threshold=self.config.get('selection_threshold'))))
         
         final_steps.append(('model', best_model_inst))

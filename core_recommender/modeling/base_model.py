@@ -139,6 +139,20 @@ class BaseModel(ABC):
             Dict[str, Dict[str, str]]: Mapping of parameter name to its details.
         """
         return {}
+
+    def get_tuned_params(self) -> Dict[str, Any]:
+        """Extract raw best hyperparameters from an Optuna study or scikit-learn search object."""
+        if hasattr(self, 'study') and getattr(self, 'study') is not None:
+            try:
+                return dict(self.study.best_params)
+            except Exception:
+                return {}
+        if self.model is not None and hasattr(self.model, 'best_params_'):
+            return {
+                k.replace('model__', ''): v
+                for k, v in dict(self.model.best_params_).items()
+            }
+        return {}
     
     # ---------------------------------------------------------------------
     # CONCRETE METHOD

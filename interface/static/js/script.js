@@ -202,13 +202,34 @@ document.addEventListener('DOMContentLoaded', function() {
         updateStep(currentStepList[0].id, 'active');
     }
 
-    // Real-time backend status poller
+    // Real-time backend status poller with cooperative cancellation support
+    let activeJobId = null;
+    const cancelBtn = document.getElementById('cancelJobBtn');
+    if (cancelBtn) {
+        cancelBtn.addEventListener('click', async () => {
+            if (!activeJobId) return;
+            cancelBtn.disabled = true;
+            cancelBtn.textContent = 'Cancelling...';
+            try {
+                await fetch(`/jobs/${activeJobId}/cancel`, { method: 'POST' });
+            } catch (err) {
+                console.warn('Cancel request error:', err);
+            }
+        });
+    }
+
     function pollJobStatus(jobId) {
+        activeJobId = jobId;
+        if (cancelBtn) {
+            cancelBtn.disabled = false;
+            cancelBtn.innerHTML = '<i class="fas fa-stop me-2"></i>Cancel Run';
+        }
         const pollInterval = setInterval(async () => {
             try {
                 const res = await fetch(`/job_status/${jobId}`);
                 if (!res.ok) {
                     clearInterval(pollInterval);
+                    activeJobId = null;
                     loadingOverlay.classList.add('d-none');
                     showNotification("Job status check failed. Please refresh.", "error");
                     return;
@@ -216,18 +237,20 @@ document.addEventListener('DOMContentLoaded', function() {
 
                 const data = await res.json();
 
-                if (data.status === 'running') {
+                if (data.status === 'running' || data.status === 'queued') {
                     handleStepProgress(data.step);
                 } else if (data.status === 'completed') {
                     clearInterval(pollInterval);
+                    activeJobId = null;
                     markAllComplete();
                     setTimeout(() => {
                         window.location.href = `/dashboard?job_id=${jobId}`;
                     }, 400);
-                } else if (data.status === 'failed') {
+                } else if (data.status === 'failed' || data.status === 'cancelled' || data.status === 'timed_out') {
                     clearInterval(pollInterval);
+                    activeJobId = null;
                     loadingOverlay.classList.add('d-none');
-                    showNotification(data.error || "Pipeline execution failed.", "error");
+                    showNotification(data.error || `Pipeline ${data.status}.`, "error");
                 }
             } catch (pollErr) {
                 console.warn("Poll connection retry:", pollErr);

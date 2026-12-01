@@ -186,6 +186,16 @@ class PipelineError(GuideMLError):
     pass
 
 
+class JobCancelledError(PipelineError):
+    """Raised when a running AutoML job is cancelled cooperatively."""
+    pass
+
+
+class StorageError(GuideMLError):
+    """Raised when SQL persistence or artifact storage operations fail."""
+    pass
+
+
 # =========================================================================
 # Visualisation Layer
 # =========================================================================

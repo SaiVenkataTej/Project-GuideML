@@ -32,6 +32,17 @@ class _FakeModelC:
 
 
 class TestRegisterModelDecorator(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._saved_clf = list(_REGISTRY["classification"])
+        cls._saved_reg = list(_REGISTRY["regression"])
+
+    @classmethod
+    def tearDownClass(cls):
+        clear_registry()
+        _REGISTRY["classification"].extend(cls._saved_clf)
+        _REGISTRY["regression"].extend(cls._saved_reg)
+
     def setUp(self):
         clear_registry()
 
@@ -121,6 +132,17 @@ class TestRegisterModelDecorator(unittest.TestCase):
 
 
 class TestGetRegisteredModels(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._saved_clf = list(_REGISTRY["classification"])
+        cls._saved_reg = list(_REGISTRY["regression"])
+
+    @classmethod
+    def tearDownClass(cls):
+        clear_registry()
+        _REGISTRY["classification"].extend(cls._saved_clf)
+        _REGISTRY["regression"].extend(cls._saved_reg)
+
     def setUp(self):
         clear_registry()
 
@@ -148,6 +170,17 @@ class TestGetRegisteredModels(unittest.TestCase):
 
 
 class TestClearRegistry(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._saved_clf = list(_REGISTRY["classification"])
+        cls._saved_reg = list(_REGISTRY["regression"])
+
+    @classmethod
+    def tearDownClass(cls):
+        clear_registry()
+        _REGISTRY["classification"].extend(cls._saved_clf)
+        _REGISTRY["regression"].extend(cls._saved_reg)
+
     def test_clear_empties_both_buckets(self):
         @register_model(task="both")
         class TempModel(_FakeModel):

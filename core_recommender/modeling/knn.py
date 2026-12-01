@@ -199,11 +199,11 @@ class KNNModel(BaseModel):
         # 1. Setup Cross-Validation
         if self.is_classification:
             cv = StratifiedKFold(n_splits=self.config.get('cv_folds', 5), shuffle=True, random_state=self.config.get('random_state', 42))
-            scoring = 'accuracy'
+            scoring = self.config.get('scoring', 'f1_weighted')
             base_cls = KNeighborsClassifier
         else:
             cv = KFold(n_splits=self.config.get('cv_folds', 5), shuffle=True, random_state=self.config.get('random_state', 42))
-            scoring = 'neg_mean_absolute_error'
+            scoring = self.config.get('scoring', 'neg_root_mean_squared_error')
             base_cls = KNeighborsRegressor
 
         # 2. Pipeline-based Tuning
@@ -224,8 +224,10 @@ class KNNModel(BaseModel):
         optuna.logging.set_verbosity(optuna.logging.WARNING)
         logger.debug(f"[{self.name}] Starting Optuna optimization...")
         
-        study = optuna.create_study(direction='maximize')
-        study.optimize(pipeline_objective, n_trials=self.config.get('n_trials', 10))
+        sampler = optuna.samplers.TPESampler(seed=self.config.get('random_state', 42))
+        study = optuna.create_study(direction='maximize', sampler=sampler)
+        n_trials = self.config.get('n_trials', self.config.get('n_iter', 10))
+        study.optimize(pipeline_objective, n_trials=n_trials)
         
         # 3. Build Best Model
         best_params = study.best_params

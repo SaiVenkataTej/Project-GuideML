@@ -63,6 +63,11 @@ db.sqlite3-journal
 # Flask stuff:
 instance/
 .webassets-cache
+*.db
+*.sqlite
+mlruns/
+mlartifacts/
+interface/static/jobs/
 
 # Sphinx documentation
 docs/_build/

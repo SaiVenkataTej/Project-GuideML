@@ -198,18 +198,19 @@ class DecisionTreeModel(BaseModel):
         # 3. CV Strategy
         if self.is_classification:
             cv = StratifiedKFold(n_splits=self.config.get('cv_folds', 5), shuffle=True, random_state=self.config.get('random_state', 42))
-            scoring = 'accuracy'
+            scoring = self.config.get('scoring', 'f1_weighted')
         else:
             cv = KFold(n_splits=self.config.get('cv_folds', 5), shuffle=True, random_state=self.config.get('random_state', 42))
-            scoring = 'neg_root_mean_squared_error'
+            scoring = self.config.get('scoring', 'neg_root_mean_squared_error')
 
         # 4. Randomized Search
+        n_iter = self.config.get('n_trials', self.config.get('n_iter', 10))
         random_search = RandomizedSearchCV(
             estimator=pipe,
             param_distributions=pipeline_params,
             cv=cv,
             scoring=scoring,
-            n_iter=self.config.get('n_iter', 10),
+            n_iter=n_iter,
             n_jobs=self.config.get('n_jobs', -1),
             random_state=self.config.get('random_state', 42)
         )

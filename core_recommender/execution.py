@@ -4,6 +4,7 @@ import time
 import traceback
 import os
 import inspect
+import threading
 from typing import Dict, Any, List, Optional, Tuple, Union, Callable
 from sklearn.model_selection import train_test_split
 from sklearn.compose import ColumnTransformer
@@ -11,10 +12,12 @@ from sklearn.preprocessing import LabelEncoder
 
 # --- PROJECT IMPORTS ---
 from core_recommender.logger import get_logger
+from core_recommender.config import ExperimentConfig, compute_dataset_fingerprint
 from core_recommender.modeling.base_model import BaseModel
 from core_recommender.exceptions import (
     DataValidationError,
     InsufficientDataError,
+    JobCancelledError,
     ModelTrainingError,
     PipelineError,
 )
@@ -62,23 +65,37 @@ class ModelExecutor:
         pipeline_log (List[Dict[str, str]]): structured log of pipeline steps.
     """
     
-    def __init__(self, task_type: str = 'auto', n_jobs: int = -1, random_state: int = 42) -> None:
+    def __init__(
+        self,
+        task_type: str = 'auto',
+        n_jobs: int = -1,
+        random_state: int = 42,
+        config: Optional[ExperimentConfig] = None,
+    ) -> None:
         """Initializes the ModelExecutor.
 
         Args:
             task_type (str, optional): 'classification', 'regression', or 'auto'. Defaults to 'auto'.
             n_jobs (int, optional): Number of parallel jobs. Defaults to -1.
             random_state (int, optional): Random seed. Defaults to 42.
+            config (Optional[ExperimentConfig], optional): Reproducible experiment configuration.
         """
-        self.task_type: str = task_type
-        self.n_jobs: int = n_jobs
-        self.random_state: int = random_state
+        self.config: Optional[ExperimentConfig] = config
+        self.task_type: str = config.task_type if config else task_type
+        self.n_jobs: int = config.n_jobs if config else n_jobs
+        self.random_state: int = config.random_state if config else random_state
         self.results: List[Dict[str, Any]] = []
         self.best_model_name: Optional[str] = None
         self.best_model_metrics: Optional[Dict[str, float]] = None
         self.best_model_instance: Optional[BaseModel] = None
         self.pipeline_log: List[Dict[str, str]] = []
         self.label_encoder: Optional[LabelEncoder] = None
+
+    @staticmethod
+    def _check_cancelled(cancel_event: Optional[threading.Event]) -> None:
+        """Raise JobCancelledError if cancellation was requested."""
+        if cancel_event is not None and cancel_event.is_set():
+            raise JobCancelledError("Pipeline execution was cancelled by user.")
 
     def _log_step(self, step: str, details: str, icon: str = "fas fa-info-circle") -> None:
         """Helper to append an entry to the pipeline log."""
@@ -245,7 +262,12 @@ class ModelExecutor:
             
         return df_filtered
 
-    def _get_candidate_models(self, task_type: str, include_models: Optional[List[str]] = None) -> List[BaseModel]:
+    def _get_candidate_models(
+        self,
+        task_type: str,
+        include_models: Optional[List[str]] = None,
+        config: Optional[ExperimentConfig] = None,
+    ) -> List[BaseModel]:
         """Instantiates candidate models from the global registry.
 
         Satisfies OCP / DIP: the executor never needs modification when new
@@ -256,23 +278,32 @@ class ModelExecutor:
             task_type (str): 'classification' or 'regression'.
             include_models (Optional[List[str]]): Whitelist of model name
                 substrings.  ``None`` means all registered models.
+            config (Optional[ExperimentConfig]): Experiment config used to
+                propagate deterministic seeds and tuning budgets.
 
         Returns:
             List[BaseModel]: Ready-to-train model instances.
         """
         is_clf = (task_type == 'classification')
         registered = get_registered_models(task_type)
+        active_config = config or self.config
 
         all_candidates: List[BaseModel] = []
         for cls in registered:
             try:
-                # Models that support both tasks accept is_classification kwarg;
-                # task-specific models (e.g. LogisticRegression) do not.
                 sig = inspect.signature(cls.__init__)
+                kwargs: Dict[str, Any] = {}
                 if 'is_classification' in sig.parameters:
-                    all_candidates.append(cls(is_classification=is_clf))
-                else:
-                    all_candidates.append(cls())
+                    kwargs['is_classification'] = is_clf
+                if 'config' in sig.parameters:
+                    module_obj = inspect.getmodule(cls)
+                    base_cfg = dict(getattr(module_obj, 'CONFIG', {}) or {})
+                    if active_config is not None:
+                        kwargs['config'] = active_config.build_model_config(base_cfg, cls.__name__)
+                    elif base_cfg:
+                        base_cfg['random_state'] = self.random_state
+                        kwargs['config'] = base_cfg
+                all_candidates.append(cls(**kwargs))
             except Exception as exc:  # pragma: no cover
                 logger.warning(f"⚠️ Could not instantiate {cls.__name__}: {exc}")
 
@@ -320,6 +351,7 @@ class ModelExecutor:
         Returns:
             Dict[str, Any]: Result dictionary with status, metrics, and diagnostics.
         """
+        model_start = time.time()
         try:
             # 1. Preprocess
             # Note: preprocess returns (X_transformed, y_transformed, preprocessor)
@@ -348,6 +380,9 @@ class ModelExecutor:
             X_test_proc = preprocessor.transform(X_test)
             X_test_proc = np.asarray(X_test_proc)
 
+            tuned_params = model.get_tuned_params() if hasattr(model, 'get_tuned_params') else {}
+            duration_sec = round(time.time() - model_start, 4)
+
             if progress_callback:
                 progress_callback(100, f"Finished {model.name}")
             
@@ -355,6 +390,8 @@ class ModelExecutor:
                 'model_name': model.name,
                 'status': 'success',
                 'metrics': metrics,
+                'best_params': tuned_params,
+                'duration_sec': duration_sec,
                 'diagnostics': model.get_diagnostic_data(X_test, y_test),
                 'model_instance': model,
                 'preprocessor': preprocessor,
@@ -368,6 +405,7 @@ class ModelExecutor:
             return {
                 'model_name': model.name,
                 'status': 'failed',
+                'duration_sec': round(time.time() - model_start, 4),
                 'error': f"[{type(e).__name__}] {e}"
             }
 
@@ -398,9 +436,16 @@ class ModelExecutor:
                 
         return feature_names
 
-    def run(self, df: pd.DataFrame, target_column: str, progress_callback: Optional[Callable] = None,
-            include_models: Optional[List[str]] = None,
-            shap_output_path: Optional[str] = None) -> Dict[str, Any]:
+    def run(
+        self,
+        df: pd.DataFrame,
+        target_column: str,
+        progress_callback: Optional[Callable] = None,
+        include_models: Optional[List[str]] = None,
+        shap_output_path: Optional[str] = None,
+        config: Optional[ExperimentConfig] = None,
+        cancel_event: Optional[threading.Event] = None,
+    ) -> Dict[str, Any]:
         """Executes the full AutoML pipeline.
 
         Args:
@@ -408,21 +453,26 @@ class ModelExecutor:
             target_column (str): Name of the target variable.
             progress_callback (Optional[Callable]): Function to report progress (percent, message).
             include_models (Optional[List[str]]): List of models to include.
+            shap_output_path (Optional[str]): Path to write SHAP plot PNG.
+            config (Optional[ExperimentConfig]): Explicit experiment configuration.
+            cancel_event (Optional[threading.Event]): Optional cooperative cancellation signal.
 
         Returns:
             Dict[str, Any]: Summary of results including task type, leaderboard, and best model details.
 
         Raises:
-            ValueError: If target_column is not found.
-            RuntimeError: If all models fail.
+            DataValidationError: If target_column is not found or target values are invalid.
+            PipelineError: If all models fail.
+            JobCancelledError: If cancel_event is set during execution.
         """
         start_time = time.time()
-        
+        self.pipeline_log = []
+
         logger.info("="*70)
         logger.info("🚀 STARTING AutoML Pipeline - ModelExecutor.run()")
         logger.info(f"📊 Dataset: {df.shape[0]} rows × {df.shape[1]} columns")
         logger.info(f"🎯 Target: '{target_column}'")
-        
+
         # 1. Validation
         if target_column not in df.columns:
             logger.error(f"❌ Target column '{target_column}' not found.")
@@ -431,8 +481,20 @@ class ModelExecutor:
                 column=target_column,
                 available_columns=list(df.columns)
             )
-        
-        self._log_step("Initialization", f"Loaded dataset with {df.shape[0]} rows.", "fas fa-database")
+
+        active_config = config or self.config or ExperimentConfig(
+            target_column=target_column,
+            task_type=self.task_type,
+            selected_models=include_models,
+            random_state=self.random_state,
+        )
+        effective_models = include_models if include_models is not None else active_config.selected_models
+        effective_seed = active_config.random_state
+        self.random_state = effective_seed
+        dataset_fingerprint = compute_dataset_fingerprint(df)
+
+        self._check_cancelled(cancel_event)
+        self._log_step("Initialization", f"Loaded dataset with {df.shape[0]} rows (sha256: {dataset_fingerprint['sha256'][:12]}).", "fas fa-database")
             
         # 2. Features/Target Split
         X = df.drop(columns=[target_column])
@@ -453,11 +515,14 @@ class ModelExecutor:
             logger.info(f"🔄 Auto-converted {len(converted_cols)} object columns to numeric.")
 
         # 3. Infer Task
-        inferred_task = self._infer_task_type(y)
+        if active_config.task_type != 'auto':
+            inferred_task = active_config.task_type
+        else:
+            inferred_task = self._infer_task_type(y)
         logger.info(f"📊 Task inferred as: {inferred_task.upper()}")
         
         # 4. Outlier Management (Regression only)
-        if inferred_task == 'regression':
+        if inferred_task == 'regression' and active_config.remove_target_outliers:
              # Note: We do this on the original 'df' but we already split X/y. 
              # Re-merge to filter rows safely
              temp_df = pd.concat([X, y], axis=1)
@@ -473,28 +538,25 @@ class ModelExecutor:
         
         for msg in suggestions.get('messages', []):
             self._log_step("Intelligent Profiling", msg, "fas fa-brain")
-            
-
 
         # Leakage
         temp_df = pd.concat([X, y], axis=1)
         # We need to preserve feature count to check diff
         features_before = X.shape[1]
-        temp_df_clean = self._detect_and_drop_leakage(temp_df, target_column)
+        temp_df_clean = self._detect_and_drop_leakage(
+            temp_df, target_column, threshold=active_config.leakage_threshold
+        )
         
         X = temp_df_clean.drop(columns=[target_column])
         y = temp_df_clean[target_column]
         
         features_after = X.shape[1]
-        if features_before != features_after:
-            logger.warning(f"⚠️ Dropped {features_before - features_after} leaky features")
+        dropped_leaky_count = features_before - features_after
+        if dropped_leaky_count:
+            logger.warning(f"⚠️ Dropped {dropped_leaky_count} leaky features")
         
         # 5. Target Encoding
         self.label_encoder = None
-        # We need to handle y for training.
-        # If classification, we encode it to integers.
-        # If regression, we ensure it's numeric/float.
-        
         if inferred_task == 'classification':
             self.label_encoder = LabelEncoder()
             y_encoded = self.label_encoder.fit_transform(y)
@@ -511,22 +573,29 @@ class ModelExecutor:
                     column=target_column
                 )
 
+        self._check_cancelled(cancel_event)
+
         # 6. Train/Test Split
         stratify = y if inferred_task == 'classification' else None
         
         X_train, X_test, y_train, y_test = train_test_split(
             X, y, 
-            test_size=0.2, 
-            random_state=self.random_state,
+            test_size=active_config.test_size, 
+            random_state=effective_seed,
             stratify=stratify
         )
         logger.info(f"📊 Train: {len(X_train)} | Test: {len(X_test)}")
-        self._log_step("Data Splitting", f"80/20 data split. Train: {len(X_train)}, Test: {len(X_test)}.", "fas fa-cut")
+        split_pct = int(round((1 - active_config.test_size) * 100))
+        self._log_step(
+            "Data Splitting",
+            f"{split_pct}/{100 - split_pct} data split (seed={effective_seed}). Train: {len(X_train)}, Test: {len(X_test)}.",
+            "fas fa-cut",
+        )
 
         # 7. Model Selection
-        models = self._get_candidate_models(inferred_task, include_models=include_models)
-        
-
+        models = self._get_candidate_models(
+            inferred_task, include_models=effective_models, config=active_config
+        )
 
         if progress_callback:
             progress_callback(10, f"Starting training on {len(models)} models...")
@@ -535,10 +604,12 @@ class ModelExecutor:
         results_list = []
         n_models = len(models)
         for i, model in enumerate(models):
+            self._check_cancelled(cancel_event)
             logger.info(f"⏳ [{i+1}/{n_models}] Training {model.name}...")
             # Callback adapter — _i=i captures the current value of i by value,
             # preventing the Python closure late-binding bug.
             def sub_step_callback(local_p, msg, _i=i):
+                self._check_cancelled(cancel_event)
                 if progress_callback:
                     # Map local 0-100 to global slice
                     # Global slice for training is approx 10% to 90%
@@ -552,6 +623,7 @@ class ModelExecutor:
                 progress_callback=sub_step_callback
             )
             results_list.append(result)
+            self._check_cancelled(cancel_event)
             
             if result['status'] == 'success':
                 self._log_step("Model Assembly", f"Successfully built {model.name}.", "fas fa-microchip")
@@ -624,7 +696,8 @@ class ModelExecutor:
         # 12. Modular SHAP (Explainability Layer)
         # shap_output_path is injected by the caller (app.py) so this library module
         # never needs to know about the Flask folder structure.
-        if shap_output_path:
+        self._check_cancelled(cancel_event)
+        if shap_output_path and active_config.enable_shap:
             try:
                 # Ensure the output directory exists.
                 os.makedirs(os.path.dirname(shap_output_path), exist_ok=True)
@@ -648,18 +721,25 @@ class ModelExecutor:
                 # SHAP is a value-added feature; we log the failure but do not halt the entire pipeline.
                 logger.warning(f"⚠️ SHAP generation skipped: {str(e)}", exc_info=True)
         else:
-            logger.info("⏭️ SHAP generation skipped (no output path provided).")
+            logger.info("⏭️ SHAP generation skipped (disabled or no output path provided).")
 
         # 13. Construct Comprehensive Final Result Summary
         summary = {
             'task_type': inferred_task,
             'total_time': time.time() - start_time,
             'classes': list(self.label_encoder.classes_) if self.label_encoder else None,
+            'config': active_config.to_dict(),
+            'config_hash': active_config.config_hash(),
+            'dataset_fingerprint': dataset_fingerprint,
+            'dropped_leaky_features': dropped_leaky_count,
+            'profile': analysis_result.get('profile', {}),
             'leaderboard': [
                 {
                     'name': r['model_name'],
                     'model': r['model_name'],
                     'metrics': r.get('metrics', {}),
+                    'best_params': r.get('best_params', {}),
+                    'duration_sec': r.get('duration_sec'),
                     'status': r['status'],
                     'error': r.get('error')
                 }
@@ -668,13 +748,15 @@ class ModelExecutor:
             'best_model': {
                 'name': self.best_model_name,
                 'metrics': self.best_model_metrics,
+                'best_params': best_run.get('best_params', {}),
                 'diagnostics': diagnostics,
+                'model_instance': self.best_model_instance,
                 'classes': list(self.label_encoder.classes_) if self.label_encoder else None,
                 'feature_names': feature_names,
                 'tailored_diagnostics': tailored_diagnostics,
                 'explainability': {
                     'parameters': self.best_model_instance.get_parameter_descriptions(),
-                    'has_shap': True  # Flag to trigger app.py plotting
+                    'has_shap': bool(shap_output_path and active_config.enable_shap)
                 },
                 'pipeline_log': self.pipeline_log
             }

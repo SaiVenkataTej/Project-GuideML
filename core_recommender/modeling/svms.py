@@ -196,8 +196,10 @@ class SVMModel(BaseModel):
             return scores.mean()
 
         optuna.logging.set_verbosity(optuna.logging.WARNING)
-        study = optuna.create_study(direction='maximize')
-        study.optimize(pipeline_objective, n_trials=self.config.get('n_iter', 10))
+        sampler = optuna.samplers.TPESampler(seed=self.config.get('random_state', 42))
+        study = optuna.create_study(direction='maximize', sampler=sampler)
+        n_trials = self.config.get('n_trials', self.config.get('n_iter', 10))
+        study.optimize(pipeline_objective, n_trials=n_trials)
         
         # 3. Build Best Model
         best_params = study.best_params
